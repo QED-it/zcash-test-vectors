@@ -28,6 +28,9 @@ SIGHASH_INFO_V0 = [0] + [] # sighashInfo = [sighashVersion] || associatedData
 IRONWOOD_ZSA_BASE_PROOF_SIZE = 2848
 IRONWOOD_ZSA_PER_ACTION_PROOF_SIZE = 2272
 
+# ZIP 226 constrains the maximum amount that can be burnt to MAX_BURN_VALUE.
+MAX_BURN_VALUE = 2**63 - 1
+
 
 def ironwood_zsa_proof_size(num_actions):
     return IRONWOOD_ZSA_BASE_PROOF_SIZE + IRONWOOD_ZSA_PER_ACTION_PROOF_SIZE * num_actions
@@ -49,7 +52,7 @@ class AssetBurnDescription(object):
             encode_asset_id(isk.ik_encoding, asset_desc_hash)
         )
         self.assetBase: Point = zsa_value_base(asset_digest_bytes)
-        self.valueBurn = rand.u64()
+        self.valueBurn = rand.u64() % (MAX_BURN_VALUE + 1)
 
     def __bytes__(self):
         return bytes(self.assetBase) + struct.pack('<Q', self.valueBurn)
