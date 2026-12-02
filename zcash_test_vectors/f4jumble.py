@@ -117,8 +117,8 @@ def main():
         args,
         'zcash_test_vectors/f4jumble',
         (
-            ('normal', '&\'static [u8]'),
-            ('jumbled', '&\'static [u8]'),
+            ('normal', 'Vec<u8>'),
+            ('jumbled', 'Vec<u8>'),
         ),
         plain_test_vectors,
     )

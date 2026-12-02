@@ -173,8 +173,8 @@ def main():
         render_args(),
         'zcash_test_vectors/orchard/group_hash',
         (
-            ('domain', '&\'static [u8]'),
-            ('msg', '&\'static [u8]'),
+            ('domain', 'Vec<u8>'),
+            ('msg', 'Vec<u8>'),
             ('point', '[u8; 32]'),
         ),
         [{
