@@ -102,7 +102,7 @@ class IssueNoteDescription(object):
 
 
 class ActionGroupDescription(object):
-    def __init__(self, rand, anchor_ironwood, is_coinbase, needs_spends, needs_outputs, have_burn, sighash_info):
+    def __init__(self, rand, anchor_ironwood, is_coinbase, needs_spends, needs_outputs, enable_zsa, have_burn, sighash_info):
         self.vActionsIronwood = []
         # There must always be a non-zero number of Action Descriptions in an Action Group.
         for _ in range(rand.u8() % 4 + 1):
@@ -111,8 +111,9 @@ class ActionGroupDescription(object):
         # enableZSA; the remaining bits MUST be 0. At least one of enableSpends and enableOutputs
         # MUST be set; enableCrossAddress may take either value.
         self.flagsIronwood = rand.a([0b001, 0b010, 0b011, 0b101, 0b110, 0b111])
-        # Set enableZSA by OR with 0b00001000.
-        self.flagsIronwood |= 8
+        if enable_zsa:
+            # Set enableZSA by OR with 0b00001000.
+            self.flagsIronwood |= 8
         if is_coinbase:
             # In coinbase transactions, enableSpends and enableZSA MUST be 0, so set enableOutputs = 1
             # and keep the drawn enableCrossAddress.
@@ -162,7 +163,7 @@ class ActionGroupDescription(object):
 
 
 class TransactionZSA(TransactionBase):
-    def __init__(self, rand, consensus_branch_id, sighash_info, have_ironwood_zsa=True, have_burn=True, have_issuance=True):
+    def __init__(self, rand, consensus_branch_id, sighash_info, have_ironwood_zsa=True, enable_zsa=True, have_burn=True, have_issuance=True):
         # Decide which transaction parts will be generated.
         flip_coins = rand.u8()
         have_transparent_in = (flip_coins >> 0) % 2
@@ -202,7 +203,7 @@ class TransactionZSA(TransactionBase):
             self.bindingSigIronwood = RedPallasSignature(rand)
             self.bindingSigIronwoodInfo = sighash_info
             # For ZSA (pre-Swaps) we have a maximum of one Action Group.
-            ag = ActionGroupDescription(rand, self.anchorIronwood, self.is_coinbase(), len(self.vin) == 0, len(self.vout) == 0, have_burn, sighash_info)
+            ag = ActionGroupDescription(rand, self.anchorIronwood, self.is_coinbase(), len(self.vin) == 0, len(self.vout) == 0, enable_zsa, have_burn, sighash_info)
             self.vActionGroupsIronwood.append(ag)
             if not ag.flagsIronwood & 0b001:
                 # If enableSpends is not set, then v^balanceIronwood cannot be positive.
@@ -291,13 +292,16 @@ def main():
 
     # Since the burn fields are within the Ironwood ZSA fields, we can't have burn without Ironwood ZSA.
     # We also cannot have issuance without Ironwood ZSA.
-    # This gives us the following choices for [have_ironwood_zsa, have_burn, have_issuance]:
+    # We also cannot have burn when enable_zsa is False.
+    # This gives us the following choices for [have_ironwood_zsa, enable_zsa, have_burn, have_issuance]:
     allowed_choices = [
-        [False, False, False],
-        [True, False, False],
-        [True, False, True],
-        [True, True, False],
-        [True, True, True]
+        [False, False, False, False],
+        [True, False, False, False],
+        [True, False, False, True],
+        [True, True, False, True],
+        [True, True, False, False],
+        [True, True, True, False],
+        [True, True, True, True]
     ]
 
     txs = []
