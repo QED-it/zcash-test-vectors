@@ -52,7 +52,7 @@ class AssetBurnDescription(object):
             encode_asset_id(isk.ik_encoding, asset_desc_hash)
         )
         self.assetBase: Point = zsa_value_base(asset_digest_bytes)
-        self.valueBurn = rand.u64() % (MAX_BURN_VALUE + 1)
+        self.valueBurn = (rand.u64() % MAX_BURN_VALUE) + 1
 
     def __bytes__(self):
         return bytes(self.assetBase) + struct.pack('<Q', self.valueBurn)
@@ -102,7 +102,7 @@ class IssueNoteDescription(object):
 
 
 class ActionGroupDescription(object):
-    def __init__(self, rand, anchor_ironwood, is_coinbase, need_spends, needs_outputs, have_burn, sighash_info):
+    def __init__(self, rand, anchor_ironwood, is_coinbase, needs_spends, needs_outputs, have_burn, sighash_info):
         self.vActionsIronwood = []
         # There must always be a non-zero number of Action Descriptions in an Action Group.
         for _ in range(rand.u8() % 4 + 1):
@@ -118,7 +118,7 @@ class ActionGroupDescription(object):
             # and keep the drawn enableCrossAddress.
             self.flagsIronwood = (self.flagsIronwood & 0b100) | 0b010
         else:
-            if need_spends:
+            if needs_spends:
                 self.flagsIronwood |= 0b001
             if needs_outputs:
                 self.flagsIronwood |= 0b010
@@ -169,7 +169,7 @@ class TransactionZSA(TransactionBase):
         have_transparent_out = (flip_coins >> 1) % 2
         is_coinbase = (not have_transparent_in) and (flip_coins >> 4) % 2
 
-        if have_burn | have_issuance:
+        if have_burn or have_issuance:
             is_coinbase = False # We cannot have burns or issuance in a coinbase transaction.
 
         if not have_ironwood_zsa:
@@ -276,7 +276,7 @@ class TransactionZSA(TransactionBase):
 
 
 def main():
-    consensus_branch_id = 0x77190AD8  # NU7
+    consensus_branch_id = 0x77190AD8  # NUZSA
     rand = rand_gen()
     test_vectors = []
 
