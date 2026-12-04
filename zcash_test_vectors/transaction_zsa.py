@@ -225,8 +225,8 @@ class TransactionZSA(TransactionBase):
             for _ in range(rand.u8() % 5 + 1):
                 self.vIssueActions.append(IssueActionDescription(rand))
 
-            t_inputs = [TransparentInput(nIn, rand) for nIn in range(len(self.vin))]
-            sighash = signature_digest_zsa(self, t_inputs, SIGHASH_ALL, None)
+            self.t_inputs = [TransparentInput(nIn, rand) for nIn in range(len(self.vin))]
+            sighash = signature_digest_zsa(self, self.t_inputs, SIGHASH_ALL, None)
 
             self.issueAuthSigInfo = sighash_info
             self.issueAuthSig = encode_issue_auth_sig(ZSA_BIP340_SIG_SCHEME,

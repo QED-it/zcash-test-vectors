@@ -406,8 +406,10 @@ def populate_test_vector(rand, test_vectors, tx, is_zsa=False):
         txid = txid_digest(tx)
         auth = auth_digest(tx)
 
-    # Generate amounts and scriptCodes for each non-dummy transparent input.
-    if tx.is_coinbase():
+    # Generate amounts and scriptCodes for each non-dummy transparent input, unless it was previously generated.
+    if hasattr(tx, 't_inputs'):
+        t_inputs = tx.t_inputs
+    elif tx.is_coinbase():
         t_inputs = []
     else:
         # We don't attempt to avoid generating amounts than sum to more than MAX_MONEY.
