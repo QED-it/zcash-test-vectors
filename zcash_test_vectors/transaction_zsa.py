@@ -196,12 +196,21 @@ class TransactionZSA(TransactionBase):
         # IronwoodZSA Transaction Fields
         self.vActionGroupsIronwood = []
         if have_ironwood_zsa:
-            self.valueBalanceIronwood = rand.u64() % (MAX_MONEY + 1)
+            # We allow for valueBalanceIronwood to be in the range [-MAX_MONEY, MAX_MONEY].
+            value_balance_ironwood = rand.u64() % (2 * MAX_MONEY + 1) - MAX_MONEY
             self.anchorIronwood = PallasBase(leos2ip(rand.b(32)))
             self.bindingSigIronwood = RedPallasSignature(rand)
             self.bindingSigIronwoodInfo = sighash_info
             # For ZSA (pre-Swaps) we have a maximum of one Action Group.
-            self.vActionGroupsIronwood.append(ActionGroupDescription(rand, self.anchorIronwood, self.is_coinbase(), len(self.vin) == 0, len(self.vout) == 0, have_burn, sighash_info))
+            ag = ActionGroupDescription(rand, self.anchorIronwood, self.is_coinbase(), len(self.vin) == 0, len(self.vout) == 0, have_burn, sighash_info)
+            self.vActionGroupsIronwood.append(ag)
+            if not ag.flagsIronwood & 0b001:
+                # If enableSpends is not set, then v^balanceIronwood cannot be positive.
+                value_balance_ironwood = -abs(value_balance_ironwood)
+            if not ag.flagsIronwood & 0b010:
+                # If enableOutputs is not set, then v^balanceIronwood cannot be negative.
+                value_balance_ironwood = abs(value_balance_ironwood)
+            self.valueBalanceIronwood = value_balance_ironwood
         else:
             # If valueBalanceIronwood is not present in the serialized transaction, then
             # v^balanceIronwood is defined to be 0.
@@ -291,10 +300,15 @@ def main():
         [True, True, True]
     ]
 
+    txs = []
     for choice in allowed_choices:
         for _ in range(2):    # We generate two test vectors for each choice.
             tx = TransactionZSA(rand, consensus_branch_id, SIGHASH_INFO_V0, *choice)
+            txs.append(tx)
             populate_test_vector(rand, test_vectors, tx, True)
+
+    assert any(tx.valueBalanceIronwood > 0 for tx in txs)
+    assert any(tx.valueBalanceIronwood < 0 for tx in txs)
 
     generate_test_vectors('zcash_test_vectors/transaction_zsa', test_vectors)
 
