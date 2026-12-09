@@ -286,7 +286,7 @@ class TransactionZSA(TransactionBase):
 
 
 def main():
-    consensus_branch_id = 0x77190AD8  # NUZSA
+    consensus_branch_id = 0xffff_5a53  # NUZSA
     rand = rand_gen()
     test_vectors = []
 
