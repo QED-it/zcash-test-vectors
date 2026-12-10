@@ -15,7 +15,7 @@ def derive_issued_rho(nf, i_a, i_n):
 class OrchardZSANote(OrchardNote):
     def __init__(self, d, pk_d, v, asset, rho, rseed):
         super().__init__(d, pk_d, v, rho, rseed)
-        self.asset = asset
+        self.asset = bytes(asset)  # Accept a Point or its 32-byte encoding; store the bytes.
 
     def __eq__(self, other):
         if other is None:
@@ -54,7 +54,7 @@ class OrchardZSANotePlaintext(OrchardNotePlaintext):
     def __init__(self, d, v, rseed, asset, memo):
         super().__init__(d, v, rseed, memo)
         self.leadbyte = bytes.fromhex('f0')
-        self.asset = asset
+        self.asset = bytes(asset)  # Accept a Point or its 32-byte encoding; store the bytes.
 
     @staticmethod
     def from_bytes(buf):

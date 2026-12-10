@@ -68,6 +68,7 @@ def main():
             k.note_rho,
             k.note_rseed,
         )
+        # Orchard (pre-ZSA) rcm: note_cmx matches a real note only for the native asset (i < 5).
         note_cm = note.note_commitment()
         note_rcm_zsa = note.qr_rcm()
         note_cm_zsa = note.qr_note_commitment()
