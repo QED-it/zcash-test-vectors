@@ -1,6 +1,5 @@
 import struct
 
-from .asset_base import native_asset
 from .commitments import note_commit
 from ..orchard.key_components import diversify_hash, prf_expand
 from ..orchard.note import OrchardNote, OrchardNotePlaintext
@@ -59,25 +58,8 @@ class OrchardZSANotePlaintext(OrchardNotePlaintext):
 
     @staticmethod
     def from_bytes(buf):
-        leadbyte = buf[0]
-        if leadbyte in (2, 3):
-            return OrchardZSANotePlaintext._from_bytes_orchard(buf)
-        if leadbyte == 0xf0:
-            return OrchardZSANotePlaintext._from_bytes_zsa(buf)
-        raise ValueError("invalid lead byte")
-
-    @staticmethod
-    def _from_bytes_orchard(buf):
-        return OrchardZSANotePlaintext(
-            buf[1:12],      # d
-            struct.unpack('<Q', buf[12:20])[0],  # v
-            buf[20:52],     # rseed
-            native_asset(), # asset
-            buf[52:564],    # memo
-        )
-
-    @staticmethod
-    def _from_bytes_zsa(buf):
+        if buf[0] != 0xf0:  # vZSA allows only lead byte 0xF0.
+            raise ValueError("invalid lead byte")
         return OrchardZSANotePlaintext(
             buf[1:12],   # d
             struct.unpack('<Q', buf[12:20])[0],  # v
