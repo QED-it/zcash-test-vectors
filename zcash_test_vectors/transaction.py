@@ -25,6 +25,7 @@ SAPLING_TX_VERSION = 4
 
 NU5_VERSION_GROUP_ID = 0x26A7270A
 NU5_TX_VERSION = 5
+NU5_TX_VERSION_BYTES = NU5_TX_VERSION | (1 << 31)
 
 V6_TX_VERSION = 6
 # TODO: change this
@@ -162,8 +163,8 @@ class OutputDescription(object):
             bytes(self.proof)
         )
 
-class OrchardActionDescription(object):
-    def __init__(self, rand):
+class OrchardActionBase(object):
+    def __init__(self, enc_ciphertext_size, rand):
         # We don't need to take account of whether this is a coinbase transaction,
         # because we're only generating random fields.
         self.cv = pallas_group_hash(b'TVRandPt', rand.b(32))
@@ -171,7 +172,7 @@ class OrchardActionDescription(object):
         self.rk = pallas_group_hash(b'TVRandPt', rand.b(32))
         self.cmx = PallasBase(leos2ip(rand.b(32)))
         self.ephemeralKey = pallas_group_hash(b'TVRandPt', rand.b(32))
-        self.encCiphertext = rand.b(ZC_SAPLING_ENCCIPHERTEXT_SIZE)
+        self.encCiphertext = rand.b(enc_ciphertext_size)
         self.outCiphertext = rand.b(ZC_SAPLING_OUTCIPHERTEXT_SIZE)
         self.spendAuthSig = RedPallasSignature(rand)
 
@@ -185,6 +186,10 @@ class OrchardActionDescription(object):
             self.encCiphertext +
             self.outCiphertext
         )
+
+class OrchardActionDescription(OrchardActionBase):
+    def __init__(self, rand):
+        super().__init__(ZC_SAPLING_ENCCIPHERTEXT_SIZE, rand)
 
 class JoinSplit(object):
     def __init__(self, rand, fUseGroth = False):
@@ -415,35 +420,16 @@ class LegacyTransaction(object):
 
         return ret
 
-
-class TransactionV5(object):
-    def __init__(self, rand, consensus_branch_id):
-        # Decide which transaction parts will be generated.
-        flip_coins_result = rand.u8()
-
-        have_transparent_in = (flip_coins_result >> 0) % 2
-        have_transparent_out = (flip_coins_result >> 1) % 2
-        have_sapling = (flip_coins_result >> 2) % 2
-        have_orchard = (flip_coins_result >> 3) % 2
-        is_coinbase = (not have_transparent_in) and (flip_coins_result >> 4) % 2
-
-        self.init_header(consensus_branch_id, rand)
+# A base transaction class with fields that V5 and vZSA transactions can inherit.
+class TransactionBase(object):
+    def __init__(self, rand, have_transparent_in, have_transparent_out, is_coinbase):
+        self.init_header_base(rand)
         self.init_transparent(rand, have_transparent_in, have_transparent_out, is_coinbase)
-        self.init_sapling(rand, have_sapling, is_coinbase)
-
-        # Satisfy consensus rules that require at least one input and at least one output.
-        if (not (is_coinbase or have_transparent_in or have_sapling)
-                or not (have_transparent_out or have_sapling)):
-            have_orchard = True
-
-        self.init_orchard(rand, have_orchard, is_coinbase)
 
         assert is_coinbase == self.is_coinbase()
 
-    def init_header(self, consensus_branch_id, rand):
+    def init_header_base(self, rand):
         # Common Transaction Fields
-        self.nVersionGroupId = NU5_VERSION_GROUP_ID
-        self.nConsensusBranchId = consensus_branch_id
         self.nLockTime = rand.u32()
         self.nExpiryHeight = rand.u32() % TX_EXPIRY_HEIGHT_THRESHOLD
 
@@ -516,37 +502,28 @@ class TransactionV5(object):
             # v^balanceOrchard is defined to be 0.
             self.valueBalanceOrchard = 0
 
-    def version_bytes(self):
-        return NU5_TX_VERSION | (1 << 31)
-
     def is_coinbase(self):
         # <https://github.com/zcash/zcash/blob/d8c818bfa507adb845e527f5beb38345c490b330/src/primitives/transaction.h#L969-L972>
         return len(self.vin) == 1 and bytes(self.vin[0].prevout.txid) == b'\x00'*32 and self.vin[0].prevout.n == 0xFFFFFFFF
 
-    # TODO: Update ZIP 225 to document endianness
-    def __bytes__(self):
+    def to_bytes(self, version_bytes, version_group_id, consensus_branch_id):
         ret = b''
-
-        ret += self.header_bytes()
+        ret += self.header_bytes(version_bytes, version_group_id, consensus_branch_id)
         ret += self.transparent_bytes()
-        ret += self.sapling_bytes()
-        ret += self.orchard_bytes()
-
         return ret
 
-    def header_bytes(self):
+    def header_bytes(self, version_bytes, version_group_id, consensus_branch_id):
         ret = b''
-
         # Common Transaction Fields
-        ret += struct.pack('<I', self.version_bytes())
-        ret += struct.pack('<I', self.nVersionGroupId)
-        ret += struct.pack('<I', self.nConsensusBranchId)
+        ret += struct.pack('<I', version_bytes)
+        ret += struct.pack('<I', version_group_id)
+        ret += struct.pack('<I', consensus_branch_id)
         ret += struct.pack('<I', self.nLockTime)
         ret += struct.pack('<I', self.nExpiryHeight)
 
         return ret
 
-    def transparent_bytes(self): 
+    def transparent_bytes(self):
         ret = b''
         # Transparent Transaction Fields
         ret += write_compact_size(len(self.vin))
@@ -555,20 +532,23 @@ class TransactionV5(object):
         ret += write_compact_size(len(self.vout))
         for x in self.vout:
             ret += bytes(x)
-
+        ret += self.transparent_sighash_info_bytes()
         return ret
 
-    def sapling_bytes(self): 
+    def transparent_sighash_info_bytes(self):
+        raise NotImplementedError("The transparent_sighash_info_bytes method must be implemented in the child class.")
+
+    def sapling_bytes(self):
         ret = b''
         # Sapling Transaction Fields
-        hasSapling = len(self.vSpendsSapling) + len(self.vOutputsSapling) > 0
+        has_sapling = len(self.vSpendsSapling) + len(self.vOutputsSapling) > 0
         ret += write_compact_size(len(self.vSpendsSapling))
         for desc in self.vSpendsSapling:
             ret += desc.bytes_v5()
         ret += write_compact_size(len(self.vOutputsSapling))
         for desc in self.vOutputsSapling:
             ret += desc.bytes_v5()
-        if hasSapling:
+        if has_sapling:
             ret += struct.pack('<Q', self.valueBalanceSapling)
         if len(self.vSpendsSapling) > 0:
             ret += bytes(self.anchorSapling)
@@ -580,14 +560,14 @@ class TransactionV5(object):
                 ret += bytes(desc.spendAuthSig)
         for desc in self.vOutputsSapling: # vOutputProofsSapling
             ret += bytes(desc.proof)
-        if hasSapling:
+        if has_sapling:
             ret += bytes(self.bindingSigSapling)
 
         return ret
-    
-    def orchard_bytes(self): 
+
+    def orchard_bytes(self):
         ret = b''
-        # Orchard Transaction Fields
+
         ret += write_compact_size(len(self.vActionsOrchard))
         if len(self.vActionsOrchard) > 0:
             # Not explicitly gated in the protocol spec, but if the gate
@@ -605,22 +585,62 @@ class TransactionV5(object):
 
         return ret
 
-class TransactionV6(TransactionV5):
-    def init_header(self, consensus_branch_id, rand):
+
+class TransactionV5(TransactionBase):
+    def __init__(self, rand, consensus_branch_id):
+        # Decide which transaction parts will be generated.
+        flip_coins = rand.u8()
+        have_transparent_in = (flip_coins >> 0) % 2
+        have_transparent_out = (flip_coins >> 1) % 2
+        have_sapling = (flip_coins >> 2) % 2
+        have_orchard = (flip_coins >> 3) % 2
+        is_coinbase = (not have_transparent_in) and (flip_coins >> 4) % 2
+
+        super().__init__(rand, have_transparent_in, have_transparent_out, is_coinbase)
+        self.init_sapling(rand, have_sapling, is_coinbase)
+
+        # Satisfy consensus rules that require at least one input and at least one output.
+        if (not (is_coinbase or have_transparent_in or have_sapling)
+                or not (have_transparent_out or have_sapling)):
+            have_orchard = True
+
+        self.init_orchard(rand, have_orchard, is_coinbase)
+
         # Common Transaction Fields
-        self.nVersionGroupId = V6_VERSION_GROUP_ID
+        self.nVersionGroupId = NU5_VERSION_GROUP_ID
         self.nConsensusBranchId = consensus_branch_id
-        self.nLockTime = rand.u32()
-        self.nExpiryHeight = rand.u32() % TX_EXPIRY_HEIGHT_THRESHOLD
+
+    @staticmethod
+    def version_bytes():
+        return NU5_TX_VERSION_BYTES
+
+    def transparent_sighash_info_bytes(self):
+        # There are no such bytes for V5 transactions.
+        return b''
+
+    def __bytes__(self):
+        ret = b''
+
+        # Common Transaction Fields
+        ret += super().to_bytes(self.version_bytes(), self.nVersionGroupId, self.nConsensusBranchId)
+        ret += self.sapling_bytes()
+        ret += self.orchard_bytes()
+
+        return ret
+
+class TransactionV6(TransactionV5):
+    def __init__(self, rand, consensus_branch_id):
+        super().__init__(rand, consensus_branch_id)
+        self.nVersionGroupId = V6_VERSION_GROUP_ID
         self.zip233Amount = 0
 
     def version_bytes(self):
         return V6_TX_VERSION | (1 << 31)
 
-    def header_bytes(self):
+    def header_bytes(self, version_bytes, version_group_id, consensus_branch_id):
         ret = b''
 
-        ret += super().header_bytes()
+        ret += super().header_bytes(version_bytes, version_group_id, consensus_branch_id)
         ret += struct.pack('<Q', self.zip233Amount)
 
         return ret
@@ -630,9 +650,6 @@ class Transaction(object):
         if version == NU5_TX_VERSION:
             assert consensus_branch_id is not None
             self.inner = TransactionV5(rand, consensus_branch_id)
-        elif version == V6_TX_VERSION:
-            assert consensus_branch_id is not None
-            self.inner = TransactionV6(rand, consensus_branch_id)
         else:
             self.inner = LegacyTransaction(rand, version)
 
