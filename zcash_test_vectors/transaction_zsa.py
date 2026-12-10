@@ -1,6 +1,6 @@
 import struct
 
-from zcash_test_vectors.bip340_reference import schnorr_sign
+from zcash_test_vectors.bip340_reference import schnorr_sign, schnorr_verify
 from zcash_test_vectors.ironwood_zsa.issuance_auth_sig import encode_issue_auth_sig
 from zcash_test_vectors.zip_0143 import SIGHASH_ALL
 from .orchard.key_components import FullViewingKey, SpendingKey
@@ -134,7 +134,6 @@ class ActionGroupDescription(object):
 
         self.proofsIronwood = rand.b(ironwood_zsa_proof_size(len(self.vActionsIronwood)))
 
-
     def __bytes__(self):
         ret = b''
         ret += write_compact_size(len(self.vActionsIronwood))
@@ -184,11 +183,13 @@ class TransactionZSA(TransactionBase):
         # We cannot have issuance without an IronwoodZSA bundle.
         assert have_ironwood_zsa or not have_issuance
 
+        # We cannot have burns when enableZSA is 0, since a Custom Asset burn cannot balance.
+        assert enable_zsa or not have_burn
+
         # The Header and Transparent Fields are initialized in the super class.
         super().__init__(rand, have_transparent_in, have_transparent_out, is_coinbase)
 
         self.vSighashInfo = [sighash_info] * len(self.vin) # Transparent SighashInfo
-
 
         # Common Transaction Fields
         self.nVersionGroupId = NUZSA_VERSION_GROUP_ID
@@ -310,6 +311,9 @@ def main():
             tx = TransactionZSA(rand, consensus_branch_id, SIGHASH_INFO_V0, *choice)
             txs.append(tx)
             populate_test_vector(rand, test_vectors, tx, True)
+            # issueAuthSig must verify against the published sighash_shielded (strip the scheme bytes).
+            if tx.vIssueActions:
+                assert schnorr_verify(test_vectors[-1]['sighash_shielded'], tx.issuer[1:], tx.issueAuthSig[1:])
 
     assert any(tx.valueBalanceIronwood > 0 for tx in txs)
     assert any(tx.valueBalanceIronwood < 0 for tx in txs)
