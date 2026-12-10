@@ -32,6 +32,9 @@ IRONWOOD_ZSA_PER_ACTION_PROOF_SIZE = 2272
 # ZIP 226 constrains the maximum amount that can be burnt to MAX_BURN_VALUE.
 MAX_BURN_VALUE = 2**63 - 1
 
+# ZIP 227 caps the total issued supply of any Asset at MAX_ISSUE.
+MAX_ISSUE = 2**64 - 1
+
 
 def ironwood_zsa_proof_size(num_actions):
     return IRONWOOD_ZSA_BASE_PROOF_SIZE + IRONWOOD_ZSA_PER_ACTION_PROOF_SIZE * num_actions
@@ -64,8 +67,10 @@ class IssueActionDescription(object):
         self.assetDescSize = rand.u32() % 512 + 1
         self.asset_desc_hash = asset_desc_digest(get_random_unicode_bytes(self.assetDescSize, rand))
         self.vNotes = []
+        remaining = MAX_ISSUE  # The note values of an action must not sum past MAX_ISSUE.
         for i_n in range(rand.u8() % 5):
-            self.vNotes.append(IssueNoteDescription(rand, nf, i_a, i_n))
+            self.vNotes.append(IssueNoteDescription(rand, nf, i_a, i_n, remaining))
+            remaining -= self.vNotes[-1].value
         self.flagsIssuance = rand.u8() & 1  # Only one bit is reserved for the finalize flag currently
         if len(self.vNotes) == 0:
             # The only time we can have no IssueNotes in an IssueAction is when the finalize flag is being set.
@@ -85,10 +90,10 @@ class IssueActionDescription(object):
 
 
 class IssueNoteDescription(object):
-    def __init__(self, rand, nf, i_a, i_n):
+    def __init__(self, rand, nf, i_a, i_n, max_value):
         fvk_r = FullViewingKey.from_spending_key(SpendingKey(rand.b(32)))
         self.recipient = fvk_r.default_d() + bytes(fvk_r.default_pkd())
-        self.value = rand.u64()
+        self.value = rand.u64() % (max_value + 1)
         self.rho = derive_issued_rho(nf, i_a, i_n)
         self.rseed = rand.b(32)
 
