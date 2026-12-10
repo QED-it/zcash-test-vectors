@@ -11,7 +11,7 @@ import struct
 
 from ..zc_utils import write_compact_size
 
-NUZSA_VERSION_GROUP_ID = 0x77777777
+NUZSA_VERSION_GROUP_ID = 0xFFFF5A63
 NUZSA_TX_VERSION = 99
 NUZSA_TX_VERSION_BYTES = NUZSA_TX_VERSION | (1 << 31)
 
