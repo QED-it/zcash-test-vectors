@@ -6,6 +6,7 @@ from zcash_test_vectors.zip_0143 import SIGHASH_ALL
 from .orchard.key_components import FullViewingKey, SpendingKey
 from .orchard.pallas import Fp as PallasBase, Point
 from .ironwood_zsa.key_components import IssuanceKeys, ZSA_BIP340_SIG_SCHEME
+from .ironwood_zsa.note import derive_issued_rho
 from .ironwood_zsa.digests import NUZSA_VERSION_GROUP_ID, NUZSA_TX_VERSION_BYTES, signature_digest_zsa
 from .ironwood_zsa.asset_base import zsa_value_base, asset_digest, encode_asset_id, get_random_unicode_bytes, asset_desc_digest
 from .utils import leos2ip
@@ -59,12 +60,12 @@ class AssetBurnDescription(object):
 
 
 class IssueActionDescription(object):
-    def __init__(self, rand):
+    def __init__(self, rand, nf, i_a):
         self.assetDescSize = rand.u32() % 512 + 1
         self.asset_desc_hash = asset_desc_digest(get_random_unicode_bytes(self.assetDescSize, rand))
         self.vNotes = []
-        for _ in range(rand.u8() % 5):
-            self.vNotes.append(IssueNoteDescription(rand))
+        for i_n in range(rand.u8() % 5):
+            self.vNotes.append(IssueNoteDescription(rand, nf, i_a, i_n))
         self.flagsIssuance = rand.u8() & 1  # Only one bit is reserved for the finalize flag currently
         if len(self.vNotes) == 0:
             # The only time we can have no IssueNotes in an IssueAction is when the finalize flag is being set.
@@ -84,11 +85,11 @@ class IssueActionDescription(object):
 
 
 class IssueNoteDescription(object):
-    def __init__(self, rand):
+    def __init__(self, rand, nf, i_a, i_n):
         fvk_r = FullViewingKey.from_spending_key(SpendingKey(rand.b(32)))
         self.recipient = fvk_r.default_d() + bytes(fvk_r.default_pkd())
         self.value = rand.u64()
-        self.rho = Point.rand(rand).extract()
+        self.rho = derive_issued_rho(nf, i_a, i_n)
         self.rseed = rand.b(32)
 
     def __bytes__(self):
@@ -224,8 +225,10 @@ class TransactionZSA(TransactionBase):
         if have_issuance:
             self.isk = rand.b(32)
             self.issuer = IssuanceKeys(self.isk).ik_encoding
-            for _ in range(rand.u8() % 5 + 1):
-                self.vIssueActions.append(IssueActionDescription(rand))
+            # ZIP 227: Issue Note rho values are derived from the first Action's nullifier.
+            nf = self.vActionGroupsIronwood[0].vActionsIronwood[0].nullifier
+            for i_a in range(rand.u8() % 5 + 1):
+                self.vIssueActions.append(IssueActionDescription(rand, nf, i_a))
 
             self.t_inputs = [TransparentInput(nIn, rand) for nIn in range(len(self.vin))]
             sighash = signature_digest_zsa(self, self.t_inputs, SIGHASH_ALL, None)

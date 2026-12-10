@@ -4,8 +4,13 @@ from .asset_base import native_asset
 from .commitments import note_commit
 from ..orchard.key_components import diversify_hash, prf_expand
 from ..orchard.note import OrchardNote, OrchardNotePlaintext
-from ..orchard.utils import to_scalar
+from ..orchard.utils import to_base, to_scalar
 from ..utils import i2leosp, leos2bsp
+
+
+# ZIP 227 DeriveIssuedRho(nf_{0,0}, index_Action, index_Note).
+def derive_issued_rho(nf, i_a, i_n):
+    return to_base(prf_expand(bytes(nf), b'\x84' + i2leosp(32, i_a) + i2leosp(32, i_n)))
 
 
 class OrchardZSANote(OrchardNote):
