@@ -35,6 +35,10 @@ MAX_BURN_VALUE = 2**63 - 1
 # ZIP 227 caps the total issued supply of any Asset at MAX_ISSUE.
 MAX_ISSUE = 2**64 - 1
 
+# ZIP 227 reference notes go to the default address of the all-zero Orchard spending key.
+_ref_fvk = FullViewingKey.from_spending_key(SpendingKey(bytes(32)))
+REFERENCE_NOTE_RECIPIENT = _ref_fvk.default_d() + bytes(_ref_fvk.default_pkd())
+
 
 def ironwood_zsa_proof_size(num_actions):
     return IRONWOOD_ZSA_BASE_PROOF_SIZE + IRONWOOD_ZSA_PER_ACTION_PROOF_SIZE * num_actions
@@ -69,11 +73,14 @@ class IssueActionDescription(object):
         self.vNotes = []
         remaining = MAX_ISSUE  # The note values of an action must not sum past MAX_ISSUE.
         for i_n in range(rand.u8() % 5):
-            self.vNotes.append(IssueNoteDescription(rand, nf, i_a, i_n, remaining))
+            # Note 0 is the reference note of the Asset's first issuance: value 0, fixed recipient.
+            self.vNotes.append(IssueNoteDescription(rand, nf, i_a, i_n, remaining if i_n else 0))
             remaining -= self.vNotes[-1].value
+        if self.vNotes:
+            self.vNotes[0].recipient = REFERENCE_NOTE_RECIPIENT
         self.flagsIssuance = rand.u8() & 1  # Only one bit is reserved for the finalize flag currently
         if len(self.vNotes) == 0:
-            # The only time we can have no IssueNotes in an IssueAction is when the finalize flag is being set.
+            # nNotes = 0 only finalizes an Asset that was issued earlier, so the finalize flag must be set.
             self.flagsIssuance = 1
 
     def __bytes__(self):
